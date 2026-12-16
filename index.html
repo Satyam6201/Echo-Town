@@ -1,177 +1,215 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Echo Town</title>
-<style>
-  body{margin:0;background:#241d38;color:#f6ecdd;font-family:Georgia,serif;text-align:center}
-  main{max-width:640px;margin:auto;padding:12px}
-  h1{margin:6px}
-  #town{position:relative;height:250px;border-radius:14px;overflow:hidden;background:#5b4b7a;transition:background 1.5s}
-  #town.night{background:#151233}
-  #moon{position:absolute;right:30px;top:20px;width:40px;height:40px;border-radius:50%;background:#ffd98a}
-  #ground{position:absolute;bottom:0;width:100%;height:50px;background:#3d5a45}
-  #person{position:absolute;bottom:30px;left:50%;margin-left:-45px;width:90px;animation:walk .8s ease-out}
-  #bob{animation:breathe 3s ease-in-out infinite}
-  #head{width:80px;height:80px;margin:auto;border-radius:50%;background:#e8b48c;position:relative}
-  .eye{position:absolute;top:30px;width:10px;height:12px;border-radius:50%;background:#222;animation:blink 4s infinite}
-  .l{left:20px}.r{right:20px}
-  #mouth{position:absolute;left:28px;top:55px;width:24px;height:5px;background:#7a2e2e;border-radius:4px}
-  .happy #mouth{height:12px;border-radius:0 0 20px 20px}
-  .angry #mouth{top:60px;height:10px;border-radius:20px 20px 0 0}
-  .angry #head{background:#e89a80}
-  .talking #mouth{animation:talk .25s infinite alternate}
-  #body{width:90px;height:80px;border-radius:30px 30px 8px 8px}
-  @keyframes blink{0%,94%,100%{transform:scaleY(1)}97%{transform:scaleY(.1)}}
-  @keyframes breathe{50%{transform:translateY(-5px)}}
-  @keyframes walk{from{left:-10%}}
-  @keyframes talk{to{height:16px;border-radius:50%}}
-  button,input{font:inherit;padding:8px 12px;border-radius:8px;border:0;margin:3px}
-  button{background:#ffd98a;color:#241d38;cursor:pointer}
-  #log{height:170px;overflow-y:auto;text-align:left;background:#342b4f;padding:10px;border-radius:10px}
-  input{width:65%}
-  @media (prefers-reduced-motion:reduce){*{animation:none!important}}
-</style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CHRONO-BREACH // Adaptive AI Tactical Labyrinth</title>
+  <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
-<main>
-  <h1>Echo Town</h1>
-  <p>The festival bell is missing. Talk to people, earn their trust, find two clues, then name who took it.</p>
-  <div id="town">
-    <div id="moon"></div><div id="ground"></div>
-    <div id="person"><div id="bob">
-      <div id="head"><div class="eye l"></div><div class="eye r"></div><div id="mouth"></div></div>
-      <div id="body"></div>
-    </div></div>
+  <div class="ambient-bg"></div>
+  <div class="ambient-grid"></div>
+
+  <div class="command-deck">
+    <aside class="panel rail-left">
+      <div class="brand-row">
+        <div class="brand-emblem">◈</div>
+        <div>
+          <h1>CHRONO-BREACH</h1>
+          <p class="subtitle">Adaptive AI Labyrinth</p>
+        </div>
+      </div>
+
+      <div class="stat-grid">
+        <div class="stat-box">
+          <span class="label">SHIELD INTEGRITY</span>
+          <div id="shieldBar" class="shield-bar"></div>
+        </div>
+        <div class="stat-pair">
+          <div class="stat-mini">
+            <span class="label">CHRONO</span>
+            <strong id="chronoCount" class="gold">2</strong>
+          </div>
+          <div class="stat-mini">
+            <span class="label">ENERGY</span>
+            <strong id="energyCount" class="cyan">2</strong>
+          </div>
+        </div>
+      </div>
+
+      <div class="section-label">TACTICAL ABILITIES</div>
+      <div class="ability-list">
+        <button id="btnRewind" class="ability-btn gold-accent">
+          <span class="ab-key">R</span>
+          <span class="ab-info">
+            <strong>Chrono-Rewind</strong>
+            <small>Split timeline &amp; spawn Echo</small>
+          </span>
+        </button>
+        <button id="btnEmp" class="ability-btn cyan-accent">
+          <span class="ab-key">1</span>
+          <span class="ab-info">
+            <strong>EMP Pulse</strong>
+            <small>Stun Sentinels (3 tiles) &amp; mines</small>
+          </span>
+        </button>
+        <button id="btnDecoy" class="ability-btn violet-accent">
+          <span class="ab-key">2</span>
+          <span class="ab-info">
+            <strong>Phantom Decoy</strong>
+            <small>Scramble ARIA &amp; lure Sentinels</small>
+          </span>
+        </button>
+        <button id="btnOracle" class="ability-btn emerald-accent">
+          <span class="ab-key">3</span>
+          <span class="ab-info">
+            <strong>VEX AI Oracle</strong>
+            <small>2-ply Expectimax projection</small>
+          </span>
+        </button>
+      </div>
+
+      <div class="section-label">NEURAL LINK // BLUFF &amp; INTEL</div>
+      <div class="comms-panel">
+        <div class="comms-tabs">
+          <button class="comms-tab active" data-target="aria">ARIA (NEMESIS)</button>
+          <button class="comms-tab" data-target="vex">VEX (COPILOT)</button>
+        </div>
+        <div id="commsFeed" class="comms-feed"></div>
+        <div class="quick-chips">
+          <button class="chip-btn" data-target="aria" data-msg="I am heading north now.">Bluff: North</button>
+          <button class="chip-btn" data-target="aria" data-msg="Moving south toward the vault.">Bluff: South</button>
+          <button class="chip-btn" data-target="vex" data-msg="What is the safest route?">VEX: Route?</button>
+          <button class="chip-btn" data-target="vex" data-msg="Scan ARIA bias.">Scan Bias</button>
+        </div>
+        <div class="comms-input-row">
+          <input id="commsInput" type="text" placeholder='Bluff ("Going north") or taunt ARIA...' maxlength="220">
+          <button id="commsSendBtn" aria-label="Send message">➤</button>
+        </div>
+      </div>
+    </aside>
+
+    <main class="arena-center">
+      <header class="arena-topbar">
+        <div>
+          <div class="sector-row">
+            <h2 id="sectorTitle">SECTOR 01 // AWAKENING</h2>
+            <span id="aiModePill" class="pill">AI: CONNECTING</span>
+          </div>
+          <p id="sectorSubtitle" class="sector-sub">Collect all Quantum Cores and reach Extraction.</p>
+        </div>
+        <div class="top-controls">
+          <select id="sectorSelect" class="ctrl-select" aria-label="Select Sector">
+            <option value="1">Sector 01</option>
+            <option value="2">Sector 02</option>
+            <option value="3">Sector 03</option>
+            <option value="4">Sector 04</option>
+            <option value="5">Sector 05</option>
+            <option value="6">Sector 06 (Procedural)</option>
+          </select>
+          <button id="aiSightBtn" class="ctrl-btn active">AI Sight [X]: ON</button>
+          <button id="btnWait" class="ctrl-btn">Wait [Space]</button>
+          <button id="soundBtn" class="ctrl-btn">Audio: ON</button>
+        </div>
+      </header>
+
+      <div class="canvas-frame">
+        <canvas id="arenaCanvas"></canvas>
+        <div class="hud-float-stats">
+          <div class="float-chip"><span>CORES</span><strong id="coresValue">0 / 3</strong></div>
+          <div class="float-chip"><span>TURN</span><strong id="turnValue">0</strong></div>
+          <div class="float-chip"><span>SCORE</span><strong id="scoreValue">0</strong></div>
+        </div>
+      </div>
+
+      <footer class="legend-strip">
+        <span><i class="dot cyan"></i> Operator / Cores</span>
+        <span><i class="dot gold"></i> Chrono-Echo / Pads [T] / Switch [S]</span>
+        <span><i class="dot crimson"></i> Sentinels / Mines / Gate [G]</span>
+        <span><i class="dot violet"></i> ARIA Heatmap</span>
+        <span><i class="dot emerald"></i> Extraction / Oracle</span>
+      </footer>
+    </main>
+
+    <aside class="panel rail-right">
+      <div class="aria-header">
+        <div>
+          <span class="label">ADAPTIVE ADVERSARY</span>
+          <h3>ARIA // NEURAL CORE</h3>
+        </div>
+        <button id="resetAiBtn" class="mini-btn" title="Reset ARIA's learned weights">Wipe AI</button>
+      </div>
+
+      <div class="brain-card">
+        <div class="metric-row">
+          <span>Prediction Confidence</span>
+          <strong id="ariaAccuracy" class="crimson">32%</strong>
+        </div>
+        <div class="meter-track">
+          <div id="ariaAccuracyBar" class="meter-fill" style="width:32%"></div>
+        </div>
+        <svg id="neuralGraph" class="neural-svg" aria-label="Live ARIA Neural Network"></svg>
+        <div class="profile-pills">
+          <div class="profile-item">
+            <span class="label">ARCHETYPE</span>
+            <strong id="ariaArchetype">Adaptive Infiltrator</strong>
+          </div>
+          <div class="profile-item">
+            <span class="label">DOMINANT VECTOR</span>
+            <strong id="ariaTopBias">BALANCED</strong>
+          </div>
+          <div class="profile-item">
+            <span class="label">BLUFF GULLIBILITY</span>
+            <strong id="ariaBluffTrust">90%</strong>
+          </div>
+        </div>
+      </div>
+
+      <div class="section-label">TACTICAL TELEMETRY LOG</div>
+      <div id="tacticalLog" class="tactical-log"></div>
+    </aside>
   </div>
-  <div id="people"></div>
-  <p id="status" aria-live="polite"></p>
-  <div id="log" aria-live="polite"></div>
-  <input id="text" placeholder="Ask about the bell, or say something kind" aria-label="Your message">
-  <button id="send">Say it</button>
-  <div>Accuse: <span id="accuse"></span></div>
-</main>
-<script>
-const people = {
-  mira: {name:"Mira the baker", color:"#c96f6f", trust:30,
-    hello:"Fresh bread! Oh, you are asking about the bell too?",
-    secret:"I saw someone with a lantern near the tower at midnight. They walked slowly, like an old man."},
-  tom: {name:"Tom the gardener", color:"#5f9e6e", trust:30,
-    hello:"Mind the flowers. What do you want?",
-    secret:"This morning I found brass shavings outside the clock shop."},
-  ravi: {name:"Ravi the clockmaker", color:"#6c84b8", trust:30,
-    hello:"Ah, a visitor. I was asleep all night, if that is your question.",
-    secret:"Very well. The bell had a crack. I wanted to mend it in secret before the festival."}
-};
-let current = "mira", over = false, busy = false;
-const clues = new Set();
-const $ = id => document.getElementById(id);
 
-function write(who, words){
-  const line = document.createElement("p");
-  line.textContent = who + ": " + words;
-  $("log").appendChild(line);
-  $("log").scrollTop = $("log").scrollHeight;
-}
+  <div id="titleOverlay" class="modal-backdrop open">
+    <div class="modal-card hero-modal">
+      <span class="modal-badge info">NEURAL INFILTRATION PROTOCOL</span>
+      <h2 class="hero-title">CHRONO-BREACH</h2>
+      <p class="hero-lead">Outsmart a Gemini-linked, online-learning AI security grid by splitting your own timeline.</p>
+      <div class="feature-pillars">
+        <div class="pillar">
+          <strong class="gold">Chrono-Echo Rewind [R]</strong>
+          <p>Rewind up to 6 turns while your Golden Past-Self replays your moves — holding Laser Switches [S] open and baiting Sentinels.</p>
+        </div>
+        <div class="pillar">
+          <strong class="violet">Live Adaptive AI (ARIA)</strong>
+          <p>ARIA learns your Markov transitions, bias, and evasion habits in real time — and deploys mines where she expects you next.</p>
+        </div>
+        <div class="pillar">
+          <strong class="cyan">Gemini Neural Link &amp; Oracle</strong>
+          <p>Bluff ARIA in live Gemini-powered chat to skew her drones, or trigger VEX's 2-ply Expectimax Oracle [3].</p>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button id="startBtn" class="primary-btn">ENTER SECTOR 01</button>
+      </div>
+    </div>
+  </div>
 
-function face(){
-  const p = people[current];
-  const mood = p.trust >= 50 ? "happy" : p.trust < 20 ? "angry" : "";
-  $("person").className = mood;
-  $("body").style.background = p.color;
-  $("status").textContent = p.name + " | trust " + p.trust + " | clues " + clues.size + " of 2";
-}
+  <div id="endModal" class="modal-backdrop">
+    <div class="modal-card">
+      <span id="endBadge" class="modal-badge win">EXTRACTION COMPLETE</span>
+      <h2 id="endTitle">Sector Cleared</h2>
+      <p id="endDesc"></p>
+      <div class="modal-actions">
+        <button id="retryBtn" class="secondary-btn">Retry Sector</button>
+        <button id="nextSectorBtn" class="primary-btn">Next Sector →</button>
+      </div>
+    </div>
+  </div>
 
-function speak(words){
-  write(people[current].name, words);
-  face();
-  $("person").classList.add("talking");
-  setTimeout(() => $("person").classList.remove("talking"), 1800);
-  if (window.speechSynthesis){
-    speechSynthesis.cancel();
-    speechSynthesis.speak(new SpeechSynthesisUtterance(words));
-  }
-}
-
-function visit(id){
-  if (busy) return;
-  current = id;
-  const el = $("person");
-  el.style.animation = "none";
-  el.offsetWidth;            // restart the walk animation
-  el.style.animation = "";
-  $("town").classList.toggle("night", id === "ravi");
-  speak(people[id].hello);
-}
-
-// Used when the AI server is not running
-function simpleReply(text){
-  if (/stupid|liar|hate|shut up|idiot/.test(text)) return "That hurt. Why should I help you now?";
-  if (/please|thank|sorry|nice|kind|love/.test(text)) return "That is kind of you. Not many people ask so gently.";
-  if (/bell|night|saw|clue/.test(text)) return "I am not sure I trust you enough to say.";
-  return "Hmm. Ask me about the bell, or tell me about yourself.";
-}
-
-async function send(){
-  const text = $("text").value.trim();
-  if (!text || over || busy) return;
-  busy = true;
-  $("text").value = "";
-  write("You", text);
-  const p = people[current], low = text.toLowerCase();
-
-  if (/stupid|liar|hate|shut up|idiot/.test(low)){
-    p.trust = Math.max(0, p.trust - 20);
-    if (current === "mira"){   // Mira gossips
-      people.tom.trust -= 5;
-      people.ravi.trust -= 5;
-    }
-  } else if (/please|thank|sorry|nice|kind|love/.test(low)){
-    p.trust = Math.min(100, p.trust + 10);
-  }
-
-  // Clues are decided by the game, never by the AI
-  const asking = /bell|night|saw|clue|lantern|brass/.test(low);
-  const ready = current === "ravi" ? clues.size === 2 : p.trust >= 50;
-
-  if (asking && ready){
-    if (current !== "ravi") clues.add(current);
-    speak(p.secret);
-  } else {
-    let reply = simpleReply(low);
-    try {
-      const res = await fetch("/chat", {method:"POST",
-        headers:{"Content-Type":"application/json"},
-        body: JSON.stringify({id: current, trust: p.trust, message: text})});
-      if (res.ok) reply = (await res.json()).reply || reply;
-    } catch (e) { /* keep the simple reply */ }
-    speak(reply);
-  }
-  busy = false;
-}
-
-for (const id in people){
-  const go = document.createElement("button");
-  go.textContent = people[id].name;
-  go.onclick = () => visit(id);
-  $("people").appendChild(go);
-
-  const blame = document.createElement("button");
-  blame.textContent = people[id].name.split(" ")[0];
-  blame.onclick = () => {
-    if (over) return;
-    if (clues.size < 2) return write("Game", "You need two clues first.");
-    over = true;
-    write("Game", id === "ravi"
-      ? "Correct. Ravi took the bell to repair it. The town rings it together. You win."
-      : "Wrong person. The festival starts in silence. Refresh the page to try again.");
-  };
-  $("accuse").appendChild(blame);
-}
-$("send").onclick = send;
-$("text").onkeydown = e => { if (e.key === "Enter") send(); };
-visit("mira");
-</script>
+  <script src="/js/audio.js"></script>
+  <script src="/js/levels.js"></script>
+  <script src="/js/ai.js"></script>
+  <script src="/js/game.js"></script>
 </body>
 </html>
