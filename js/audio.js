@@ -66,6 +66,11 @@ class SynthAudio {
     this.tone({ freq: 480, endFreq: 760, type: "triangle", duration: 0.18, gain: 0.04, delay: 0.05 });
   }
 
+  dash() {
+    this.tone({ freq: 340, endFreq: 1120, type: "sine", duration: 0.15, gain: 0.07 });
+    this.tone({ freq: 720, endFreq: 280, type: "triangle", duration: 0.14, gain: 0.05, delay: 0.04 });
+  }
+
   oracle() {
     this.tone({ freq: 784, type: "sine", duration: 0.1, gain: 0.05 });
     this.tone({ freq: 987.77, type: "sine", duration: 0.14, gain: 0.05, delay: 0.07 });
