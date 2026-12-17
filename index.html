@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CHRONO-BREACH // Adaptive AI Tactical Labyrinth</title>
+  <title>CHRONO-BREACH // 3D Adaptive AI Labyrinth</title>
   <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
@@ -16,7 +16,7 @@
         <div class="brand-emblem">◈</div>
         <div>
           <h1>CHRONO-BREACH</h1>
-          <p class="subtitle">Adaptive AI Labyrinth</p>
+          <p class="subtitle">3D Adaptive AI Labyrinth</p>
         </div>
       </div>
 
@@ -43,7 +43,7 @@
           <span class="ab-key">R</span>
           <span class="ab-info">
             <strong>Chrono-Rewind</strong>
-            <small>Split timeline &amp; spawn Echo</small>
+            <small>Split timeline &amp; spawn 3D Echo</small>
           </span>
         </button>
         <button id="btnEmp" class="ability-btn cyan-accent">
@@ -65,6 +65,13 @@
           <span class="ab-info">
             <strong>VEX AI Oracle</strong>
             <small>2-ply Expectimax projection</small>
+          </span>
+        </button>
+        <button id="btnDash" class="ability-btn coral-accent">
+          <span class="ab-key">4</span>
+          <span class="ab-info">
+            <strong>Phase Dash</strong>
+            <small>Blink 2 tiles in facing direction</small>
           </span>
         </button>
       </div>
@@ -107,6 +114,8 @@
             <option value="5">Sector 05</option>
             <option value="6">Sector 06 (Procedural)</option>
           </select>
+          <button id="view3dBtn" class="ctrl-btn active">3D View [V]: ON</button>
+          <button id="themeBtn" class="ctrl-btn">Palette</button>
           <button id="aiSightBtn" class="ctrl-btn active">AI Sight [X]: ON</button>
           <button id="btnWait" class="ctrl-btn">Wait [Space]</button>
           <button id="soundBtn" class="ctrl-btn">Audio: ON</button>
@@ -117,14 +126,15 @@
         <canvas id="arenaCanvas"></canvas>
         <div class="hud-float-stats">
           <div class="float-chip"><span>CORES</span><strong id="coresValue">0 / 3</strong></div>
+          <div class="float-chip"><span>COMBO</span><strong id="comboValue" class="gold">x1.0</strong></div>
           <div class="float-chip"><span>TURN</span><strong id="turnValue">0</strong></div>
           <div class="float-chip"><span>SCORE</span><strong id="scoreValue">0</strong></div>
         </div>
       </div>
 
       <footer class="legend-strip">
-        <span><i class="dot cyan"></i> Operator / Cores</span>
-        <span><i class="dot gold"></i> Chrono-Echo / Pads [T] / Switch [S]</span>
+        <span><i class="dot cyan"></i> 3D Operator / Cores</span>
+        <span><i class="dot gold"></i> 3D Echo / Pads [T] / Switch [S]</span>
         <span><i class="dot crimson"></i> Sentinels / Mines / Gate [G]</span>
         <span><i class="dot violet"></i> ARIA Heatmap</span>
         <span><i class="dot emerald"></i> Extraction / Oracle</span>
@@ -172,21 +182,21 @@
 
   <div id="titleOverlay" class="modal-backdrop open">
     <div class="modal-card hero-modal">
-      <span class="modal-badge info">NEURAL INFILTRATION PROTOCOL</span>
+      <span class="modal-badge info">3D NEURAL INFILTRATION PROTOCOL</span>
       <h2 class="hero-title">CHRONO-BREACH</h2>
-      <p class="hero-lead">Outsmart a Gemini-linked, online-learning AI security grid by splitting your own timeline.</p>
+      <p class="hero-lead">Infiltrate a 3D adaptive AI labyrinth with articulated operators, Phase Dash, and timeline-splitting Echoes.</p>
       <div class="feature-pillars">
         <div class="pillar">
-          <strong class="gold">Chrono-Echo Rewind [R]</strong>
-          <p>Rewind up to 6 turns while your Golden Past-Self replays your moves — holding Laser Switches [S] open and baiting Sentinels.</p>
+          <strong class="gold">3D Chrono-Echo [R]</strong>
+          <p>Rewind up to 6 turns while your Golden Humanoid Echo replays your stride — holding Switches [S] open and baiting Sentinels.</p>
         </div>
         <div class="pillar">
-          <strong class="violet">Live Adaptive AI (ARIA)</strong>
-          <p>ARIA learns your Markov transitions, bias, and evasion habits in real time — and deploys mines where she expects you next.</p>
+          <strong class="violet">Phase Dash [4] &amp; Combos</strong>
+          <p>Blink 2 tiles through walls or danger with Phase Dash, and chain fast Core pickups or Echo decoys for up to x3.0 score multipliers.</p>
         </div>
         <div class="pillar">
           <strong class="cyan">Gemini Neural Link &amp; Oracle</strong>
-          <p>Bluff ARIA in live Gemini-powered chat to skew her drones, or trigger VEX's 2-ply Expectimax Oracle [3].</p>
+          <p>Bluff ARIA in live Gemini chat to skew her interceptor drones, or run VEX's 2-ply Expectimax Oracle [3].</p>
         </div>
       </div>
       <div class="modal-actions">
