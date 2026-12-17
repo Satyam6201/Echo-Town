@@ -7,6 +7,12 @@
   const ctx = canvas.getContext("2d");
   const aria = new AriaBrain();
 
+  const THEMES = [
+    { name: "Solaris Teal", cls: "", accent: "#2dd4bf", gold: "#f6c453", crimson: "#ff5c7c", violet: "#818cf8" },
+    { name: "Crimson Dusk", cls: "theme-dusk", accent: "#38bdf8", gold: "#fb923c", crimson: "#f43f5e", violet: "#c084fc" },
+    { name: "Emerald Matrix", cls: "theme-matrix", accent: "#34d399", gold: "#facc15", crimson: "#fb7185", violet: "#60a5fa" }
+  ];
+
   const state = {
     sector: 1,
     sectorMeta: null,
@@ -20,7 +26,7 @@
     chronoCharges: 2,
     energy: 2,
     cloakTurns: 0,
-    player: { x: 1, y: 1, rx: 1, ry: 1 },
+    player: { x: 1, y: 1, rx: 1, ry: 1, facing: { dx: 1, dy: 0 }, walkPhase: 0 },
     history: [],
     echo: null,
     decoy: null,
@@ -38,6 +44,10 @@
     intercept: null,
     oracleHint: null,
     showAiSight: true,
+    view3d: true,
+    themeIdx: 0,
+    combo: 1.0,
+    comboDecay: 0,
     particles: [],
     floatingTexts: [],
     shake: 0,
@@ -55,6 +65,10 @@
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
+  }
+
+  function themeColors() {
+    return THEMES[state.themeIdx] || THEMES[0];
   }
 
   function addLog(tag, text, cls = "") {
@@ -100,7 +114,12 @@
   }
 
   function spawnFloatingText(gx, gy, text, color = "#e2e8f0") {
-    state.floatingTexts.push({ x: gx + 0.5, y: gy + 0.2, text, color, life: 1 });
+    state.floatingTexts.push({ x: gx + 0.5, y: gy + 0.15, text, color, life: 1 });
+  }
+
+  function boostCombo(amount = 0.5) {
+    state.combo = Math.min(3.0, Math.round((state.combo + amount) * 10) / 10);
+    state.comboDecay = 6;
   }
 
   function loadSector(sectorNum, keepTitle = false) {
@@ -116,6 +135,8 @@
     state.chronoCharges = sec.startChrono;
     state.energy = sec.startEnergy;
     state.cloakTurns = 0;
+    state.combo = 1.0;
+    state.comboDecay = 0;
     state.echo = null;
     state.decoy = null;
     state.cores = [];
@@ -134,7 +155,7 @@
       for (let x = 0; x < state.width; x++) {
         const ch = state.grid[y][x];
         if (ch === "P") {
-          state.player = { x, y, rx: x, ry: y };
+          state.player = { x, y, rx: x, ry: y, facing: { dx: 1, dy: 0 }, walkPhase: 0 };
           state.grid[y][x] = ".";
         } else if (ch === "C") {
           state.cores.push({ x, y });
@@ -205,11 +226,13 @@
     if (idx === -1) return;
 
     state.cores.splice(idx, 1);
-    state.totalScore += 150;
+    const pts = Math.round(150 * state.combo);
+    state.totalScore += pts;
+    boostCombo(0.5);
     Audio.core();
-    spawnParticles(pos.x, pos.y, "#22d3ee", 24, 3.2);
-    spawnFloatingText(pos.x, pos.y, byEcho ? "ECHO +CORE" : "+150 CORE", "#22d3ee");
-    addLog("CORE", `${byEcho ? "Echo" : "Operator"} secured Core (${state.totalCores - state.cores.length}/${state.totalCores}).`, "core");
+    spawnParticles(pos.x, pos.y, themeColors().accent, 24, 3.2);
+    spawnFloatingText(pos.x, pos.y, byEcho ? `ECHO +${pts}` : `+${pts} x${state.combo.toFixed(1)}`, themeColors().accent);
+    addLog("CORE", `${byEcho ? "Echo" : "Operator"} secured Core (+${pts} pts, x${state.combo.toFixed(1)}).`, "core");
 
     if (state.cores.length === 0) {
       addLog("PORTAL", "Extraction Portal is ACTIVE.", "win");
@@ -224,58 +247,25 @@
     if (!state.echo) return;
     if (state.echo.stepIdx < state.echo.script.length) {
       const next = state.echo.script[state.echo.stepIdx++];
+      const dx = next.x - state.echo.x;
+      const dy = next.y - state.echo.y;
+      if (dx !== 0 || dy !== 0) {
+        state.echo.facing = { dx, dy };
+        state.echo.walkPhase += 1.6;
+      }
       state.echo.x = next.x;
       state.echo.y = next.y;
       checkCorePickup(state.echo, true);
     } else if (state.echo.lingerTurns > 0) {
       state.echo.lingerTurns--;
     } else {
-      spawnParticles(state.echo.x, state.echo.y, "#fbbf24", 16);
+      spawnParticles(state.echo.x, state.echo.y, themeColors().gold, 16);
       state.echo = null;
       addLog("ECHO", "Temporal Echo faded.", "echo");
     }
   }
 
-  function resolveTurn(dirName, dx, dy) {
-    if (state.status !== "playing") return;
-
-    const prevPos = { x: state.player.x, y: state.player.y };
-    const nx = prevPos.x + dx;
-    const ny = prevPos.y + dy;
-
-    if (dirName !== "wait" && !isPassable(state.grid, state.gateOpen, nx, ny)) {
-      spawnFloatingText(nx, ny, "BLOCKED", "#fb7185");
-      return;
-    }
-
-    state.turn++;
-    state.oracleHint = null;
-    if (state.cloakTurns > 0) state.cloakTurns--;
-
-    state.player.x = nx;
-    state.player.y = ny;
-    if (dirName === "wait") Audio.wait();
-    else Audio.step();
-
-    state.history.push({ x: nx, y: ny });
-    if (state.history.length > 7) state.history.shift();
-
-    aria.recordPlayerMove(prevPos, state.player, dirName, state);
-    checkCorePickup(state.player, false);
-
-    const pad = state.chronoPads.find((p) => !p.used && p.x === nx && p.y === ny);
-    if (pad) {
-      pad.used = true;
-      state.chronoCharges++;
-      Audio.oracle();
-      spawnParticles(nx, ny, "#fbbf24", 18);
-      spawnFloatingText(nx, ny, "+1 CHRONO", "#fbbf24");
-      addLog("CHRONO", "Absorbed Chrono Node (+1 charge).", "echo");
-    }
-
-    stepEcho();
-    if (state.decoy && --state.decoy.ttl <= 0) state.decoy = null;
-
+  function advanceEnemiesAndCheck() {
     updateGateState();
 
     if (state.cores.length === 0 && state.player.x === state.exit.x && state.player.y === state.exit.y) {
@@ -299,7 +289,7 @@
 
     if (plan.newTrap) {
       state.anomalies.push(plan.newTrap);
-      spawnParticles(plan.newTrap.x, plan.newTrap.y, "#f43f5e", 12);
+      spawnParticles(plan.newTrap.x, plan.newTrap.y, themeColors().crimson, 12);
       addLog("ARIA", `Armed Stasis Mine at (${plan.newTrap.x}, ${plan.newTrap.y}).`, "warn");
     }
 
@@ -311,8 +301,9 @@
 
       if (state.echo && s.x === state.echo.x && s.y === state.echo.y && s.stun === 0) {
         s.stun = 1;
-        spawnParticles(s.x, s.y, "#fbbf24", 12);
-        spawnFloatingText(s.x, s.y, "ECHO STUN", "#fbbf24");
+        boostCombo(0.5);
+        spawnParticles(s.x, s.y, themeColors().gold, 12);
+        spawnFloatingText(s.x, s.y, "ECHO STUN", themeColors().gold);
       }
 
       if (s.x === state.player.x && s.y === state.player.y && state.cloakTurns === 0 && s.stun === 0) {
@@ -326,13 +317,70 @@
     updateHud();
   }
 
+  function resolveTurn(dirName, dx, dy) {
+    if (state.status !== "playing") return;
+
+    const prevPos = { x: state.player.x, y: state.player.y };
+    const nx = prevPos.x + dx;
+    const ny = prevPos.y + dy;
+
+    if (dx !== 0 || dy !== 0) {
+      state.player.facing = { dx, dy };
+    }
+
+    if (dirName !== "wait" && !isPassable(state.grid, state.gateOpen, nx, ny)) {
+      spawnFloatingText(nx, ny, "BLOCKED", themeColors().crimson);
+      return;
+    }
+
+    state.turn++;
+    state.oracleHint = null;
+    if (state.cloakTurns > 0) state.cloakTurns--;
+    if (state.comboDecay > 0) {
+      state.comboDecay--;
+      if (state.comboDecay === 0) state.combo = 1.0;
+    }
+
+    state.player.x = nx;
+    state.player.y = ny;
+    if (dirName === "wait") {
+      Audio.wait();
+    } else {
+      state.player.walkPhase += 1.65;
+      Audio.step();
+    }
+
+    state.history.push({ x: nx, y: ny });
+    if (state.history.length > 7) state.history.shift();
+
+    aria.recordPlayerMove(prevPos, state.player, dirName, state);
+    checkCorePickup(state.player, false);
+
+    const pad = state.chronoPads.find((p) => !p.used && p.x === nx && p.y === ny);
+    if (pad) {
+      pad.used = true;
+      state.chronoCharges++;
+      Audio.oracle();
+      spawnParticles(nx, ny, themeColors().gold, 18);
+      spawnFloatingText(nx, ny, "+1 CHRONO", themeColors().gold);
+      addLog("CHRONO", "Absorbed Chrono Node (+1 charge).", "echo");
+    }
+
+    stepEcho();
+    if (state.decoy && --state.decoy.ttl <= 0) state.decoy = null;
+
+    advanceEnemiesAndCheck();
+  }
+
   function applyDamage(reason) {
     state.integrity = Math.max(0, state.integrity - 1);
     state.cloakTurns = 2;
+    state.combo = 1.0;
+    state.comboDecay = 0;
     state.shake = 15;
     Audio.hit();
-    spawnParticles(state.player.x, state.player.y, "#fb7185", 26, 3.4);
-    spawnFloatingText(state.player.x, state.player.y, "-1 SHIELD", "#fb7185");
+    spawnParticles(state.player.x, state.player.y, themeColors().crimson, 26, 3.4);
+    spawnFloatingText(state.player.x, state.player.y, "-1 SHIELD", themeColors().crimson);
     addLog("HIT", reason, "warn");
 
     if (state.integrity <= 0) {
@@ -344,7 +392,7 @@
 
   function winSector() {
     state.status = "won";
-    const bonus = state.integrity * 100 + state.chronoCharges * 50 + Math.max(0, 300 - state.turn * 8);
+    const bonus = Math.round((state.integrity * 100 + state.chronoCharges * 50 + Math.max(0, 300 - state.turn * 8)) * state.combo);
     state.totalScore += bonus;
     Audio.victory();
     spawnParticles(state.exit.x, state.exit.y, "#34d399", 40, 4.2);
@@ -355,23 +403,33 @@
 
   function triggerRewind() {
     if (state.status !== "playing") return;
-    if (state.chronoCharges <= 0) return spawnFloatingText(state.player.x, state.player.y, "NO CHRONO", "#fb7185");
-    if (state.history.length < 2) return spawnFloatingText(state.player.x, state.player.y, "NEED 1+ MOVE", "#fbbf24");
+    if (state.chronoCharges <= 0) return spawnFloatingText(state.player.x, state.player.y, "NO CHRONO", themeColors().crimson);
+    if (state.history.length < 2) return spawnFloatingText(state.player.x, state.player.y, "NEED 1+ MOVE", themeColors().gold);
 
     const anchor = state.history[0];
     const script = state.history.slice(1);
     state.chronoCharges--;
     aria.echoUsageCount++;
 
-    state.echo = { x: anchor.x, y: anchor.y, rx: anchor.x, ry: anchor.y, script, stepIdx: 0, lingerTurns: 2 };
+    state.echo = {
+      x: anchor.x,
+      y: anchor.y,
+      rx: anchor.x,
+      ry: anchor.y,
+      facing: { ...state.player.facing },
+      walkPhase: 0,
+      script,
+      stepIdx: 0,
+      lingerTurns: 2
+    };
     state.player.x = anchor.x;
     state.player.y = anchor.y;
     state.history = [{ x: anchor.x, y: anchor.y }];
 
     Audio.rewind();
-    spawnParticles(anchor.x, anchor.y, "#fbbf24", 28, 3.6);
-    spawnFloatingText(anchor.x, anchor.y, "TIMELINE SPLIT!", "#fbbf24");
-    addLog("CHRONO", `Rewound ${script.length} turns. Echo deployed.`, "echo");
+    spawnParticles(anchor.x, anchor.y, themeColors().gold, 28, 3.6);
+    spawnFloatingText(anchor.x, anchor.y, "TIMELINE SPLIT!", themeColors().gold);
+    addLog("CHRONO", `Rewound ${script.length} turns. 3D Echo deployed.`, "echo");
     updateGateState();
     recomputeAiTelemetry();
     updateHud();
@@ -379,36 +437,36 @@
 
   function triggerEmp() {
     if (state.status !== "playing") return;
-    if (state.energy <= 0) return spawnFloatingText(state.player.x, state.player.y, "NO ENERGY", "#fb7185");
+    if (state.energy <= 0) return spawnFloatingText(state.player.x, state.player.y, "NO ENERGY", themeColors().crimson);
     state.energy--;
     Audio.emp();
-    spawnParticles(state.player.x, state.player.y, "#38bdf8", 34, 4);
+    spawnParticles(state.player.x, state.player.y, themeColors().accent, 34, 4);
 
     let stunned = 0;
     for (const s of state.sentinels) {
       if (manhattan(state.player, s) <= 3) {
         s.stun = Math.max(s.stun, 3);
         stunned++;
-        spawnParticles(s.x, s.y, "#38bdf8", 16);
-        spawnFloatingText(s.x, s.y, "STUN 3T", "#38bdf8");
+        spawnParticles(s.x, s.y, themeColors().accent, 16);
+        spawnFloatingText(s.x, s.y, "STUN 3T", themeColors().accent);
       }
     }
 
     const before = state.anomalies.length;
     state.anomalies = state.anomalies.filter((a) => manhattan(state.player, a) > 3);
-    spawnFloatingText(state.player.x, state.player.y, "EMP PULSE", "#38bdf8");
+    spawnFloatingText(state.player.x, state.player.y, "EMP PULSE", themeColors().accent);
     addLog("EMP", `Stunned ${stunned} Sentinel(s), cleared ${before - state.anomalies.length} mine(s).`, "core");
     updateHud();
   }
 
   function triggerDecoy() {
     if (state.status !== "playing") return;
-    if (state.energy <= 0) return spawnFloatingText(state.player.x, state.player.y, "NO ENERGY", "#fb7185");
+    if (state.energy <= 0) return spawnFloatingText(state.player.x, state.player.y, "NO ENERGY", themeColors().crimson);
     state.energy--;
     state.decoy = { x: state.player.x, y: state.player.y, ttl: 4 };
     Audio.decoy();
-    spawnParticles(state.player.x, state.player.y, "#a78bfa", 22, 3);
-    spawnFloatingText(state.player.x, state.player.y, "DECOY ACTIVE", "#a78bfa");
+    spawnParticles(state.player.x, state.player.y, themeColors().violet, 22, 3);
+    spawnFloatingText(state.player.x, state.player.y, "DECOY ACTIVE", themeColors().violet);
     addLog("DECOY", "Holographic Decoy scrambled ARIA belief.", "sys");
     updateGateState();
     recomputeAiTelemetry();
@@ -426,16 +484,74 @@
     updateHud();
   }
 
+  function triggerPhaseDash() {
+    if (state.status !== "playing") return;
+    if (state.energy <= 0) return spawnFloatingText(state.player.x, state.player.y, "NO ENERGY", themeColors().crimson);
+
+    const { dx, dy } = state.player.facing;
+    const tx = state.player.x + dx * 2;
+    const ty = state.player.y + dy * 2;
+    const fx = state.player.x + dx;
+    const fy = state.player.y + dy;
+
+    let dest = null;
+    if (isPassable(state.grid, state.gateOpen, tx, ty)) dest = { x: tx, y: ty };
+    else if (isPassable(state.grid, state.gateOpen, fx, fy)) dest = { x: fx, y: fy };
+
+    if (!dest) {
+      spawnFloatingText(state.player.x, state.player.y, "DASH BLOCKED", themeColors().crimson);
+      return;
+    }
+
+    state.energy--;
+    state.turn++;
+    state.cloakTurns = Math.max(state.cloakTurns, 1);
+    const prevPos = { x: state.player.x, y: state.player.y };
+
+    spawnParticles(prevPos.x, prevPos.y, themeColors().accent, 18, 2.8);
+    state.player.x = dest.x;
+    state.player.y = dest.y;
+    state.player.walkPhase += 2.2;
+    Audio.dash();
+    spawnParticles(dest.x, dest.y, themeColors().gold, 22, 3.2);
+    spawnFloatingText(dest.x, dest.y, "PHASE DASH!", themeColors().accent);
+    addLog("DASH", `Phased to (${dest.x}, ${dest.y}).`, "core");
+
+    state.history.push({ x: dest.x, y: dest.y });
+    if (state.history.length > 7) state.history.shift();
+    aria.recordPlayerMove(prevPos, state.player, "wait", state);
+
+    checkCorePickup(state.player, false);
+    stepEcho();
+    if (state.decoy && --state.decoy.ttl <= 0) state.decoy = null;
+
+    advanceEnemiesAndCheck();
+  }
+
   function toggleAiSight() {
     state.showAiSight = !state.showAiSight;
     $("aiSightBtn").classList.toggle("active", state.showAiSight);
     $("aiSightBtn").textContent = state.showAiSight ? "AI Sight [X]: ON" : "AI Sight [X]: OFF";
   }
 
+  function toggleView3d() {
+    state.view3d = !state.view3d;
+    $("view3dBtn").classList.toggle("active", state.view3d);
+    $("view3dBtn").textContent = state.view3d ? "3D View [V]: ON" : "3D View [V]: OFF";
+  }
+
+  function cycleTheme() {
+    state.themeIdx = (state.themeIdx + 1) % THEMES.length;
+    document.body.className = THEMES[state.themeIdx].cls;
+    $("themeBtn").textContent = THEMES[state.themeIdx].name.split(" ")[0];
+    addLog("UI", `Palette switched to ${THEMES[state.themeIdx].name}.`, "sys");
+  }
+
   function updateHud() {
     $("sectorTitle").textContent = state.sectorMeta.name;
     $("sectorSubtitle").textContent = state.sectorMeta.subtitle;
     $("coresValue").textContent = `${state.totalCores - state.cores.length} / ${state.totalCores}`;
+    $("comboValue").textContent = `x${state.combo.toFixed(1)}`;
     $("turnValue").textContent = `${state.turn}`;
     $("scoreValue").textContent = `${state.totalScore}`;
 
@@ -452,6 +568,7 @@
     $("btnRewind").disabled = state.chronoCharges <= 0 || state.history.length < 2 || state.status !== "playing";
     $("btnEmp").disabled = state.energy <= 0 || state.status !== "playing";
     $("btnDecoy").disabled = state.energy <= 0 || state.status !== "playing";
+    $("btnDash").disabled = state.energy <= 0 || state.status !== "playing";
     $("btnOracle").disabled = state.status !== "playing";
 
     const accPct = Math.round(aria.getAccuracy() * 100);
@@ -466,6 +583,7 @@
 
   function updateNeuralSvg(accPct) {
     const svg = $("neuralGraph");
+    const tc = themeColors();
     const weights = [aria.goalAffinity, aria.evasionAffinity, aria.momentumAffinity, aria.bluffSusceptibility];
     const labels = ["CORE", "EVADE", "MOMENT", "TRUST"];
     const inputY = [18, 44, 70, 96];
@@ -476,24 +594,24 @@
     inputY.forEach((iy, i) => {
       hiddenY.forEach((hy, j) => {
         const strength = Math.min(1, 0.25 + weights[i] * (j % 2 === 0 ? 0.72 : 0.45));
-        const stroke = weights[i] > 0.65 ? "#fb7185" : "#a78bfa";
+        const stroke = weights[i] > 0.65 ? tc.crimson : tc.violet;
         lines += `<line x1="58" y1="${iy}" x2="132" y2="${hy}" stroke="${stroke}" stroke-opacity="${strength.toFixed(2)}" stroke-width="${(1 + strength * 1.4).toFixed(1)}" />`;
       });
     });
     hiddenY.forEach((hy) => {
-      lines += `<line x1="132" y1="${hy}" x2="202" y2="${outputY}" stroke="#22d3ee" stroke-opacity="${(0.32 + (accPct / 100) * 0.62).toFixed(2)}" stroke-width="1.8" />`;
+      lines += `<line x1="132" y1="${hy}" x2="202" y2="${outputY}" stroke="${tc.accent}" stroke-opacity="${(0.32 + (accPct / 100) * 0.62).toFixed(2)}" stroke-width="1.8" />`;
     });
 
     let nodes = "";
     inputY.forEach((iy, i) => {
       const r = 4 + weights[i] * 3.2;
-      nodes += `<circle cx="58" cy="${iy}" r="${r.toFixed(1)}" fill="#a78bfa" />`;
+      nodes += `<circle cx="58" cy="${iy}" r="${r.toFixed(1)}" fill="${tc.violet}" />`;
       nodes += `<text x="6" y="${iy + 3}" fill="#94a3b8" font-size="8.5" font-family="monospace">${labels[i]}</text>`;
     });
     hiddenY.forEach((hy) => {
-      nodes += `<circle cx="132" cy="${hy}" r="5.5" fill="#0f172a" stroke="#c084fc" stroke-width="1.8" />`;
+      nodes += `<circle cx="132" cy="${hy}" r="5.5" fill="#0f172a" stroke="${tc.violet}" stroke-width="1.8" />`;
     });
-    nodes += `<circle cx="202" cy="${outputY}" r="12" fill="#0b1220" stroke="#fb7185" stroke-width="2.2" />`;
+    nodes += `<circle cx="202" cy="${outputY}" r="12" fill="#0b1220" stroke="${tc.crimson}" stroke-width="2.2" />`;
     nodes += `<text x="202" y="${outputY + 3}" text-anchor="middle" fill="#f8fafc" font-size="8" font-family="monospace">${accPct}%</text>`;
 
     svg.setAttribute("viewBox", "0 0 240 112");
@@ -585,16 +703,201 @@
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const pad = 22;
-    const tile = Math.floor(Math.min((cw - pad * 2) / state.width, (ch - pad * 2) / state.height));
-    const ox = Math.floor((cw - tile * state.width) / 2);
-    const oy = Math.floor((ch - tile * state.height) / 2);
-    return { cw, ch, tile, ox, oy };
+    const pad = 26;
+    const squash = state.view3d ? 0.84 : 1.0;
+    const tileW = Math.floor(Math.min((cw - pad * 2) / state.width, (ch - pad * 2) / (state.height * squash)));
+    const tileH = Math.floor(tileW * squash);
+    const ox = Math.floor((cw - tileW * state.width) / 2);
+    const oy = Math.floor((ch - tileH * state.height) / 2) + (state.view3d ? 8 : 0);
+    return { cw, ch, tileW, tileH, ox, oy };
+  }
+
+  // Articulated 3D Humanoid Renderer (Operator & Golden Echo)
+  function drawHumanoid3D(cx, cy, scale, facing, walkPhase, t, isEcho, cloak) {
+    const tc = themeColors();
+    const primary = isEcho ? tc.gold : tc.accent;
+    const suitDark = isEcho ? "#78350f" : "#0f172a";
+    const suitMid = isEcho ? "#d97706" : "#1e293b";
+    const visor = isEcho ? "#fef3c7" : "#ecfeff";
+
+    const bob = Math.sin(t * 4.2) * 1.4;
+    const stride = Math.sin(walkPhase) * 4.2;
+
+    ctx.save();
+    ctx.globalAlpha = isEcho ? 0.84 : cloak ? 0.52 + 0.32 * Math.sin(t * 16) : 1;
+
+    // Ground shadow + holographic base ring
+    ctx.fillStyle = "rgba(2, 6, 23, 0.55)";
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 4 * scale, 11 * scale, 5 * scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = primary;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 3 * scale, 12.5 * scale, 5.5 * scale, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Articulated 3D Legs
+    const leftLegY = cy - 1 * scale + stride * 0.4;
+    const rightLegY = cy - 1 * scale - stride * 0.4;
+    ctx.fillStyle = suitDark;
+    ctx.fillRect(cx - 5.5 * scale, cy - 12 * scale, 4.2 * scale, 11 * scale + (leftLegY - cy) * 0.3);
+    ctx.fillRect(cx + 1.3 * scale, cy - 12 * scale, 4.2 * scale, 11 * scale + (rightLegY - cy) * 0.3);
+
+    // Boots
+    ctx.fillStyle = primary;
+    ctx.fillRect(cx - 6 * scale, leftLegY - 2.5 * scale, 5 * scale, 3 * scale);
+    ctx.fillRect(cx + 1 * scale, rightLegY - 2.5 * scale, 5 * scale, 3 * scale);
+
+    // Back/Side Arms
+    const armSwing = stride * 0.45;
+    ctx.fillStyle = suitMid;
+    ctx.fillRect(cx - 10 * scale, cy - 23 * scale - armSwing * 0.4, 3.6 * scale, 11 * scale);
+    ctx.fillRect(cx + 6.4 * scale, cy - 23 * scale + armSwing * 0.4, 3.6 * scale, 11 * scale);
+
+    // Tapered 3D Torso + Shoulder Pauldrons
+    const ty = cy - 25 * scale + bob;
+    const torsoGrad = ctx.createLinearGradient(cx - 8 * scale, ty, cx + 8 * scale, ty + 14 * scale);
+    torsoGrad.addColorStop(0, suitMid);
+    torsoGrad.addColorStop(1, suitDark);
+    ctx.fillStyle = torsoGrad;
+    ctx.beginPath();
+    ctx.moveTo(cx - 8.5 * scale, ty);
+    ctx.lineTo(cx + 8.5 * scale, ty);
+    ctx.lineTo(cx + 6 * scale, ty + 14 * scale);
+    ctx.lineTo(cx - 6 * scale, ty + 14 * scale);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = primary;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Glowing Chest Core
+    ctx.fillStyle = primary;
+    ctx.beginPath();
+    ctx.arc(cx + facing.dx * 1.5 * scale, ty + 6 * scale, 2.5 * scale, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 3D Shaded Head & Helmet
+    const hy = ty - 6.5 * scale;
+    const headGrad = ctx.createRadialGradient(cx - 2 * scale, hy - 2 * scale, 1, cx, hy, 7 * scale);
+    headGrad.addColorStop(0, isEcho ? "#fde68a" : "#475569");
+    headGrad.addColorStop(1, suitDark);
+    ctx.fillStyle = headGrad;
+    ctx.beginPath();
+    ctx.arc(cx, hy, 6.4 * scale, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = primary;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Directional Cyber Visor
+    const vx = cx + facing.dx * 2.8 * scale;
+    const vy = hy + facing.dy * 1.8 * scale;
+    ctx.fillStyle = visor;
+    ctx.fillRect(vx - 3.6 * scale, vy - 1.4 * scale, 7.2 * scale, 2.6 * scale);
+
+    ctx.restore();
+  }
+
+  // 3D Hovering Sentinel Mech
+  function drawSentinel3D(cx, cy, scale, s, t) {
+    const tc = themeColors();
+    const stunned = s.stun > 0;
+    const coreColor = stunned ? tc.accent : tc.crimson;
+    const hover = Math.sin(t * 4.5 + s.id) * 3;
+
+    ctx.save();
+    ctx.fillStyle = "rgba(2, 6, 23, 0.55)";
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 4 * scale, 11 * scale, 5 * scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const by = cy - 16 * scale + hover;
+
+    // Orbiting stabilizer ring
+    ctx.strokeStyle = stunned ? "rgba(45, 212, 191, 0.6)" : "rgba(255, 92, 124, 0.45)";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.ellipse(cx, by + 5 * scale, 12 * scale, 4.5 * scale, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Armored 3D Diamond Chassis
+    const grad = ctx.createLinearGradient(cx - 9 * scale, by - 10 * scale, cx + 9 * scale, by + 10 * scale);
+    grad.addColorStop(0, stunned ? "#0e7490" : "#881337");
+    grad.addColorStop(1, "#0f172a");
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(cx, by - 12 * scale);
+    ctx.lineTo(cx + 10 * scale, by);
+    ctx.lineTo(cx, by + 10 * scale);
+    ctx.lineTo(cx - 10 * scale, by);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = coreColor;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Glowing Optic Eye
+    ctx.fillStyle = coreColor;
+    ctx.beginPath();
+    ctx.arc(cx + s.facing.dx * 3 * scale, by + s.facing.dy * 2 * scale, 3.2 * scale, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = stunned ? "#a5f3fc" : "#fecdd3";
+    ctx.font = `bold ${Math.max(9, Math.floor(10 * scale))}px monospace`;
+    ctx.textAlign = "center";
+    ctx.fillText(
+      stunned ? `STUN ${s.stun}` : s.role === "interceptor" ? "BETA" : s.role === "patroller" ? "GAMMA" : "ALPHA",
+      cx,
+      cy + 13 * scale
+    );
+    ctx.restore();
+  }
+
+  // 3D Rotating Faceted Quantum Core
+  function drawCore3D(cx, cy, scale, t, seed) {
+    const tc = themeColors();
+    const bob = Math.sin(t * 3.6 + seed) * 3;
+    const ry = cy - 12 * scale + bob;
+    const spin = Math.cos(t * 2.4 + seed);
+    const w = Math.max(3.5, Math.abs(spin) * 9.5) * scale;
+    const h = 11 * scale;
+
+    const glow = ctx.createRadialGradient(cx, ry, 1, cx, ry, 18 * scale);
+    glow.addColorStop(0, `${tc.accent}88`);
+    glow.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(cx, ry, 18 * scale, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Left shaded facet
+    ctx.fillStyle = tc.accent;
+    ctx.beginPath();
+    ctx.moveTo(cx, ry - h);
+    ctx.lineTo(cx, ry + h);
+    ctx.lineTo(cx - w, ry);
+    ctx.closePath();
+    ctx.fill();
+
+    // Right brighter facet
+    ctx.fillStyle = "#ecfeff";
+    ctx.beginPath();
+    ctx.moveTo(cx, ry - h);
+    ctx.lineTo(cx + w, ry);
+    ctx.lineTo(cx, ry + h);
+    ctx.closePath();
+    ctx.fill();
   }
 
   function renderFrame(now) {
     const t = now * 0.001;
-    const { cw, ch, tile, ox, oy } = getLayout();
+    const { cw, ch, tileW, tileH, ox, oy } = getLayout();
+    const tc = themeColors();
+    const scale = tileW / 54;
+    const wallH = state.view3d ? Math.round(tileW * 0.34) : 0;
 
     const lerp = 0.24;
     state.player.rx += (state.player.x - state.player.rx) * lerp;
@@ -616,87 +919,66 @@
       state.shake *= 0.84;
     }
 
-    // Arena backing glow frame
-    const boardW = tile * state.width;
-    const boardH = tile * state.height;
-    ctx.fillStyle = "rgba(3, 7, 18, 0.72)";
-    ctx.fillRect(ox - 6, oy - 6, boardW + 12, boardH + 12);
-    ctx.strokeStyle = "rgba(34, 211, 238, 0.18)";
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(ox - 6, oy - 6, boardW + 12, boardH + 12);
+    const boardW = tileW * state.width;
+    const boardH = tileH * state.height;
 
-    // Subtle radar scan beam
-    const scanY = oy + ((t * 42) % boardH);
-    const scanGrad = ctx.createLinearGradient(0, scanY - 26, 0, scanY + 6);
-    scanGrad.addColorStop(0, "rgba(34, 211, 238, 0)");
-    scanGrad.addColorStop(1, "rgba(34, 211, 238, 0.06)");
-    ctx.fillStyle = scanGrad;
-    ctx.fillRect(ox, Math.max(oy, scanY - 26), boardW, 32);
-
+    // 1. Floor Grid Pass
     for (let y = 0; y < state.height; y++) {
       for (let x = 0; x < state.width; x++) {
-        const px = ox + x * tile;
-        const py = oy + y * tile;
-        const cell = state.grid[y][x];
+        const px = ox + x * tileW;
+        const py = oy + y * tileH;
+        if (state.grid[y][x] === "#") continue;
 
-        if (cell === "#") {
-          ctx.fillStyle = "#070d1b";
-          ctx.fillRect(px + 1, py + 1, tile - 2, tile - 2);
-          const wGrad = ctx.createLinearGradient(px, py, px + tile, py + tile);
-          wGrad.addColorStop(0, "#1f2e4a");
-          wGrad.addColorStop(1, "#0f172a");
-          ctx.fillStyle = wGrad;
-          ctx.fillRect(px + 2, py + 2, tile - 4, tile - 9);
-          ctx.strokeStyle = "rgba(148, 163, 184, 0.22)";
-          ctx.lineWidth = 1;
-          ctx.strokeRect(px + 2.5, py + 2.5, tile - 5, tile - 10);
-          ctx.fillStyle = "rgba(34, 211, 238, 0.09)";
-          ctx.fillRect(px + 3, py + 3, tile - 6, 2);
-          continue;
-        }
-
-        ctx.fillStyle = (x + y) % 2 === 0 ? "#0a1222" : "#0d172c";
-        ctx.fillRect(px + 1, py + 1, tile - 2, tile - 2);
-        ctx.strokeStyle = "rgba(56, 189, 248, 0.08)";
+        ctx.fillStyle = (x + y) % 2 === 0 ? "#0a1324" : "#0e1930";
+        ctx.fillRect(px + 1, py + 1, tileW - 2, tileH - 2);
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.1)";
         ctx.lineWidth = 1;
-        ctx.strokeRect(px + 1, py + 1, tile - 2, tile - 2);
-
-        // Corner micro-ticks for architectural floor look
-        ctx.fillStyle = "rgba(56, 189, 248, 0.16)";
-        ctx.fillRect(px + 2, py + 2, 2, 2);
+        ctx.strokeRect(px + 1, py + 1, tileW - 2, tileH - 2);
 
         if (state.showAiSight && state.belief[y]) {
           const b = state.belief[y][x] || 0;
           if (b > 0.06) {
-            ctx.fillStyle = `rgba(167, 139, 250, ${Math.min(0.46, b * 0.54)})`;
-            ctx.fillRect(px + 2, py + 2, tile - 4, tile - 4);
+            ctx.fillStyle = `rgba(129, 140, 248, ${Math.min(0.45, b * 0.54)})`;
+            ctx.fillRect(px + 2, py + 2, tileW - 4, tileH - 4);
           }
         }
       }
     }
 
+    // Radar sweep line
+    const scanY = oy + ((t * 42) % boardH);
+    const scanGrad = ctx.createLinearGradient(0, scanY - 24, 0, scanY + 6);
+    scanGrad.addColorStop(0, "rgba(45, 212, 191, 0)");
+    scanGrad.addColorStop(1, "rgba(45, 212, 191, 0.07)");
+    ctx.fillStyle = scanGrad;
+    ctx.fillRect(ox, Math.max(oy, scanY - 24), boardW, 30);
+
+    // Adjacent move highlights
     if (state.status === "playing") {
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const ax = state.player.x + dx;
         const ay = state.player.y + dy;
         if (isPassable(state.grid, state.gateOpen, ax, ay)) {
-          ctx.strokeStyle = `rgba(34, 211, 238, ${0.18 + 0.12 * Math.sin(t * 4)})`;
-          ctx.lineWidth = 1.4;
-          ctx.strokeRect(ox + ax * tile + 4, oy + ay * tile + 4, tile - 8, tile - 8);
+          ctx.strokeStyle = tc.accent;
+          ctx.globalAlpha = 0.25 + 0.14 * Math.sin(t * 4);
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(ox + ax * tileW + 4, oy + ay * tileH + 4, tileW - 8, tileH - 8);
+          ctx.globalAlpha = 1;
         }
       }
     }
 
+    // Switch <-> Gate Circuit & Floor Pads
     if (state.switchPos && state.gatePos) {
-      const sx = ox + (state.switchPos.x + 0.5) * tile;
-      const sy = oy + (state.switchPos.y + 0.5) * tile;
-      const gx = ox + (state.gatePos.x + 0.5) * tile;
-      const gy = oy + (state.gatePos.y + 0.5) * tile;
+      const sx = ox + (state.switchPos.x + 0.5) * tileW;
+      const sy = oy + (state.switchPos.y + 0.5) * tileH;
+      const gx = ox + (state.gatePos.x + 0.5) * tileW;
+      const gy = oy + (state.gatePos.y + 0.5) * tileH;
 
       ctx.save();
       ctx.setLineDash([5, 5]);
       ctx.lineDashOffset = -t * 22;
-      ctx.strokeStyle = state.gateOpen ? "rgba(52, 211, 153, 0.72)" : "rgba(251, 191, 36, 0.45)";
+      ctx.strokeStyle = state.gateOpen ? "rgba(52, 211, 153, 0.72)" : "rgba(246, 196, 83, 0.45)";
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(sx, sy);
@@ -704,206 +986,230 @@
       ctx.stroke();
 
       const prog = (t * 0.8) % 1;
-      const px = sx + (gx - sx) * prog;
-      const py = sy + (gy - sy) * prog;
-      ctx.fillStyle = state.gateOpen ? "#34d399" : "#fbbf24";
+      ctx.fillStyle = state.gateOpen ? "#34d399" : tc.gold;
       ctx.beginPath();
-      ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+      ctx.arc(sx + (gx - sx) * prog, sy + (gy - sy) * prog, 3.2, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
 
-      const spx = ox + state.switchPos.x * tile;
-      const spy = oy + state.switchPos.y * tile;
-      ctx.fillStyle = state.gateOpen ? "rgba(52, 211, 153, 0.28)" : "rgba(251, 191, 36, 0.2)";
-      ctx.fillRect(spx + 6, spy + 6, tile - 12, tile - 12);
-      ctx.strokeStyle = state.gateOpen ? "#34d399" : "#fbbf24";
+      const spx = ox + state.switchPos.x * tileW;
+      const spy = oy + state.switchPos.y * tileH;
+      ctx.fillStyle = state.gateOpen ? "rgba(52, 211, 153, 0.28)" : "rgba(246, 196, 83, 0.22)";
+      ctx.fillRect(spx + 6, spy + 6, tileW - 12, tileH - 12);
+      ctx.strokeStyle = state.gateOpen ? "#34d399" : tc.gold;
       ctx.lineWidth = 2;
-      ctx.strokeRect(spx + 6, spy + 6, tile - 12, tile - 12);
-      ctx.fillStyle = state.gateOpen ? "#34d399" : "#fbbf24";
-      ctx.font = `bold ${Math.max(10, Math.floor(tile * 0.27))}px monospace`;
+      ctx.strokeRect(spx + 6, spy + 6, tileW - 12, tileH - 12);
+      ctx.fillStyle = state.gateOpen ? "#34d399" : tc.gold;
+      ctx.font = `bold ${Math.max(10, Math.floor(tileW * 0.27))}px monospace`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText("S", sx, sy);
 
-      const gpx = ox + state.gatePos.x * tile;
-      const gpy = oy + state.gatePos.y * tile;
+      const gpx = ox + state.gatePos.x * tileW;
+      const gpy = oy + state.gatePos.y * tileH;
       if (!state.gateOpen) {
-        ctx.fillStyle = "rgba(244, 63, 94, 0.24)";
-        ctx.fillRect(gpx + 3, gpy + 3, tile - 6, tile - 6);
+        ctx.fillStyle = "rgba(255, 92, 124, 0.24)";
+        ctx.fillRect(gpx + 3, gpy + 3, tileW - 6, tileH - 6);
         for (let b = 0; b < 3; b++) {
-          const ly = gpy + tile * (0.25 + b * 0.25);
-          ctx.strokeStyle = `rgba(251, 113, 133, ${0.65 + 0.35 * Math.sin(t * 9 + b)})`;
+          const ly = gpy + tileH * (0.25 + b * 0.25);
+          ctx.strokeStyle = `rgba(255, 92, 124, ${0.65 + 0.35 * Math.sin(t * 9 + b)})`;
           ctx.lineWidth = 2.6;
           ctx.beginPath();
           ctx.moveTo(gpx + 4, ly);
-          ctx.lineTo(gpx + tile - 4, ly);
+          ctx.lineTo(gpx + tileW - 4, ly);
           ctx.stroke();
         }
       } else {
         ctx.strokeStyle = "rgba(52, 211, 153, 0.6)";
         ctx.lineWidth = 1.5;
-        ctx.strokeRect(gpx + 5, gpy + 5, tile - 10, tile - 10);
+        ctx.strokeRect(gpx + 5, gpy + 5, tileW - 10, tileH - 10);
       }
     }
 
     for (const pad of state.chronoPads) {
       if (pad.used) continue;
-      const cx = ox + (pad.x + 0.5) * tile;
-      const cy = oy + (pad.y + 0.5) * tile;
-      ctx.strokeStyle = `rgba(251, 191, 36, ${0.55 + 0.45 * Math.sin(t * 4.5)})`;
+      const cx = ox + (pad.x + 0.5) * tileW;
+      const cy = oy + (pad.y + 0.5) * tileH;
+      ctx.strokeStyle = tc.gold;
+      ctx.globalAlpha = 0.55 + 0.45 * Math.sin(t * 4.5);
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(cx, cy, tile * 0.27, 0, Math.PI * 2);
+      ctx.ellipse(cx, cy, tileW * 0.27, tileH * 0.24, 0, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.fillStyle = "#fbbf24";
-      ctx.font = `bold ${Math.max(10, Math.floor(tile * 0.25))}px monospace`;
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = tc.gold;
+      ctx.font = `bold ${Math.max(10, Math.floor(tileW * 0.24))}px monospace`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText("T", cx, cy);
     }
 
+    // Extraction Portal
     {
-      const ex = ox + (state.exit.x + 0.5) * tile;
-      const ey = oy + (state.exit.y + 0.5) * tile;
+      const ex = ox + (state.exit.x + 0.5) * tileW;
+      const ey = oy + (state.exit.y + 0.5) * tileH;
       const unlocked = state.cores.length === 0;
       ctx.save();
       ctx.translate(ex, ey);
       ctx.rotate(t * (unlocked ? 1.9 : 0.35));
       ctx.strokeStyle = unlocked ? "#34d399" : "#475569";
       ctx.lineWidth = unlocked ? 2.8 : 1.8;
-      const r = tile * 0.32;
+      const r = tileW * 0.3;
       ctx.strokeRect(-r * 0.72, -r * 0.72, r * 1.44, r * 1.44);
       ctx.rotate(Math.PI / 4);
       ctx.strokeStyle = unlocked ? "rgba(52, 211, 153, 0.8)" : "rgba(71, 85, 105, 0.6)";
-      ctx.strokeRect(-r * 0.62, -r * 0.62, r * 1.24, r * 1.24);
+      ctx.strokeRect(-r * 0.6, -r * 0.6, r * 1.2, r * 1.2);
       ctx.restore();
-      if (unlocked) {
-        const grad = ctx.createRadialGradient(ex, ey, 2, ex, ey, tile * 0.48);
-        grad.addColorStop(0, "rgba(52, 211, 153, 0.55)");
-        grad.addColorStop(1, "rgba(52, 211, 153, 0)");
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(ex, ey, tile * 0.48, 0, Math.PI * 2);
-        ctx.fill();
-      }
     }
 
-    for (const c of state.cores) {
-      const cx = ox + (c.x + 0.5) * tile;
-      const cy = oy + (c.y + 0.5) * tile + Math.sin(t * 3.5 + c.x) * 2.5;
-      const r = tile * 0.24;
-
-      const glow = ctx.createRadialGradient(cx, cy, 1, cx, cy, tile * 0.45);
-      glow.addColorStop(0, "rgba(34, 211, 238, 0.58)");
-      glow.addColorStop(1, "rgba(34, 211, 238, 0)");
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(cx, cy, tile * 0.45, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = "#22d3ee";
-      ctx.beginPath();
-      ctx.moveTo(cx, cy - r);
-      ctx.lineTo(cx + r, cy);
-      ctx.lineTo(cx, cy + r);
-      ctx.lineTo(cx - r, cy);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = "#ecfeff";
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-
-      const oxSpark = cx + Math.cos(t * 3 + c.y) * r * 1.35;
-      const oySpark = cy + Math.sin(t * 3 + c.y) * r * 0.85;
-      ctx.fillStyle = "#fde68a";
-      ctx.beginPath();
-      ctx.arc(oxSpark, oySpark, 2, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
+    // Anomaly Mines
     for (const a of state.anomalies) {
-      const ax = ox + (a.x + 0.5) * tile;
-      const ay = oy + (a.y + 0.5) * tile;
-      const pulse = 0.55 + 0.45 * Math.sin(t * 8);
-      ctx.strokeStyle = `rgba(244, 63, 94, ${pulse})`;
+      const ax = ox + (a.x + 0.5) * tileW;
+      const ay = oy + (a.y + 0.5) * tileH;
+      ctx.strokeStyle = tc.crimson;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(ax, ay, tile * 0.28, 0, Math.PI * 2);
+      ctx.ellipse(ax, ay, tileW * 0.27, tileH * 0.23, 0, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.fillStyle = "rgba(244, 63, 94, 0.35)";
+      ctx.fillStyle = "rgba(255, 92, 124, 0.38)";
       ctx.beginPath();
-      ctx.arc(ax, ay, tile * 0.14, 0, Math.PI * 2);
+      ctx.arc(ax, ay, tileW * 0.13, 0, Math.PI * 2);
       ctx.fill();
     }
 
+    // Chrono Anchor Trail
     if (state.history.length >= 2) {
       ctx.save();
-      ctx.strokeStyle = "rgba(251, 191, 36, 0.34)";
+      ctx.strokeStyle = "rgba(246, 196, 83, 0.35)";
       ctx.lineWidth = 2;
       ctx.setLineDash([4, 4]);
       ctx.beginPath();
       state.history.forEach((pt, idx) => {
-        const hx = ox + (pt.x + 0.5) * tile;
-        const hy = oy + (pt.y + 0.5) * tile;
+        const hx = ox + (pt.x + 0.5) * tileW;
+        const hy = oy + (pt.y + 0.5) * tileH;
         if (idx === 0) ctx.moveTo(hx, hy);
         else ctx.lineTo(hx, hy);
       });
       ctx.stroke();
-
       const anchor = state.history[0];
       ctx.setLineDash([3, 3]);
-      ctx.strokeStyle = "rgba(251, 191, 36, 0.82)";
+      ctx.strokeStyle = tc.gold;
       ctx.beginPath();
-      ctx.arc(ox + (anchor.x + 0.5) * tile, oy + (anchor.y + 0.5) * tile, tile * 0.3, 0, Math.PI * 2);
+      ctx.ellipse(ox + (anchor.x + 0.5) * tileW, oy + (anchor.y + 0.5) * tileH, tileW * 0.28, tileH * 0.22, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
 
+    // Decoy
     if (state.decoy) {
-      const dx = ox + (state.decoy.x + 0.5) * tile;
-      const dy = oy + (state.decoy.y + 0.5) * tile;
+      const dx = ox + (state.decoy.x + 0.5) * tileW;
+      const dy = oy + (state.decoy.y + 0.5) * tileH;
       ctx.save();
-      ctx.strokeStyle = "#a78bfa";
+      ctx.strokeStyle = tc.violet;
       ctx.lineWidth = 2;
       ctx.setLineDash([4, 3]);
       ctx.beginPath();
-      ctx.arc(dx, dy, tile * 0.3, 0, Math.PI * 2);
+      ctx.ellipse(dx, dy, tileW * 0.28, tileH * 0.23, 0, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.fillStyle = "rgba(167, 139, 250, 0.28)";
+      ctx.fillStyle = "rgba(129, 140, 248, 0.25)";
       ctx.fill();
       ctx.restore();
     }
 
-    if (state.echo) {
-      const ex = ox + (state.echo.rx + 0.5) * tile;
-      const ey = oy + (state.echo.ry + 0.5) * tile;
-      const glow = ctx.createRadialGradient(ex, ey, 2, ex, ey, tile * 0.48);
-      glow.addColorStop(0, "rgba(251, 191, 36, 0.55)");
-      glow.addColorStop(1, "rgba(251, 191, 36, 0)");
-      ctx.fillStyle = glow;
+    // Sentinel Vision Cones on Floor
+    for (const s of state.sentinels) {
+      if (s.stun > 0) continue;
+      const sx = ox + (s.rx + 0.5) * tileW;
+      const sy = oy + (s.ry + 0.5) * tileH;
+      const angle = Math.atan2(s.facing.dy, s.facing.dx);
+      const coneGrad = ctx.createRadialGradient(sx, sy, 4, sx, sy, tileW * 2.1);
+      coneGrad.addColorStop(0, "rgba(255, 92, 124, 0.3)");
+      coneGrad.addColorStop(1, "rgba(255, 92, 124, 0)");
+      ctx.fillStyle = coneGrad;
       ctx.beginPath();
-      ctx.arc(ex, ey, tile * 0.48, 0, Math.PI * 2);
+      ctx.moveTo(sx, sy);
+      ctx.arc(sx, sy, tileW * 2.1, angle - 0.5, angle + 0.5);
+      ctx.closePath();
       ctx.fill();
-
-      ctx.fillStyle = "rgba(251, 191, 36, 0.92)";
-      ctx.beginPath();
-      ctx.arc(ex, ey, tile * 0.24, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = "#fef3c7";
-      ctx.lineWidth = 2;
-      ctx.stroke();
     }
 
+    // 2. Depth-Sorted 3D Pass (Walls, Cores, Echo, Sentinels, Operator)
+    const renderQueue = [];
+    for (let y = 0; y < state.height; y++) {
+      for (let x = 0; x < state.width; x++) {
+        if (state.grid[y][x] === "#") {
+          renderQueue.push({ sortY: y + 0.5, type: "wall", x, y });
+        }
+      }
+    }
+    for (const c of state.cores) renderQueue.push({ sortY: c.y + 0.6, type: "core", c });
+    if (state.echo) renderQueue.push({ sortY: state.echo.ry + 0.65, type: "echo" });
+    for (const s of state.sentinels) renderQueue.push({ sortY: s.ry + 0.68, type: "sentinel", s });
+    renderQueue.push({ sortY: state.player.ry + 0.7, type: "player" });
+
+    renderQueue.sort((a, b) => a.sortY - b.sortY);
+
+    for (const item of renderQueue) {
+      if (item.type === "wall") {
+        const px = ox + item.x * tileW;
+        const py = oy + item.y * tileH;
+
+        if (state.view3d) {
+          // Ground ambient shadow
+          ctx.fillStyle = "rgba(2, 6, 23, 0.42)";
+          ctx.fillRect(px + 4, py + tileH - 2, tileW - 2, 7);
+
+          // Front 3D extruded wall face
+          ctx.fillStyle = "#0e1729";
+          ctx.fillRect(px + 1, py + tileH - wallH, tileW - 2, wallH);
+          ctx.fillStyle = "rgba(45, 212, 191, 0.08)";
+          ctx.fillRect(px + 3, py + tileH - wallH + 3, tileW - 6, 2);
+
+          // Top roof cap
+          const capGrad = ctx.createLinearGradient(px, py - wallH, px + tileW, py + tileH - wallH);
+          capGrad.addColorStop(0, "#243452");
+          capGrad.addColorStop(1, "#131e33");
+          ctx.fillStyle = capGrad;
+          ctx.fillRect(px + 1, py - wallH + 1, tileW - 2, tileH - 2);
+          ctx.strokeStyle = "rgba(148, 163, 184, 0.24)";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(px + 1.5, py - wallH + 1.5, tileW - 3, tileH - 3);
+        } else {
+          ctx.fillStyle = "#142038";
+          ctx.fillRect(px + 2, py + 2, tileW - 4, tileH - 4);
+          ctx.strokeStyle = "rgba(148, 163, 184, 0.2)";
+          ctx.strokeRect(px + 2.5, py + 2.5, tileW - 5, tileH - 5);
+        }
+      } else if (item.type === "core") {
+        const cx = ox + (item.c.x + 0.5) * tileW;
+        const cy = oy + (item.c.y + 0.58) * tileH;
+        drawCore3D(cx, cy, scale, t, item.c.x + item.c.y);
+      } else if (item.type === "echo") {
+        const ex = ox + (state.echo.rx + 0.5) * tileW;
+        const ey = oy + (state.echo.ry + 0.62) * tileH;
+        drawHumanoid3D(ex, ey, scale, state.echo.facing, state.echo.walkPhase, t, true, false);
+      } else if (item.type === "sentinel") {
+        const sx = ox + (item.s.rx + 0.5) * tileW;
+        const sy = oy + (item.s.ry + 0.62) * tileH;
+        drawSentinel3D(sx, sy, scale, item.s, t);
+      } else if (item.type === "player") {
+        const px = ox + (state.player.rx + 0.5) * tileW;
+        const py = oy + (state.player.ry + 0.62) * tileH;
+        drawHumanoid3D(px, py, scale, state.player.facing, state.player.walkPhase, t, false, state.cloakTurns > 0);
+      }
+    }
+
+    // AI X-Ray Prediction Vector
     if (state.showAiSight && state.predictions.length && state.status === "playing") {
       const top = state.predictions[0];
       if (top && !(top.x === state.player.x && top.y === state.player.y)) {
-        const px = ox + (state.player.x + 0.5) * tile;
-        const py = oy + (state.player.y + 0.5) * tile;
-        const tx = ox + (top.x + 0.5) * tile;
-        const ty = oy + (top.y + 0.5) * tile;
+        const px = ox + (state.player.x + 0.5) * tileW;
+        const py = oy + (state.player.y + 0.5) * tileH;
+        const tx = ox + (top.x + 0.5) * tileW;
+        const ty = oy + (top.y + 0.5) * tileH;
 
         ctx.save();
-        ctx.strokeStyle = "rgba(192, 132, 252, 0.88)";
+        ctx.strokeStyle = tc.violet;
         ctx.lineWidth = 2;
         ctx.setLineDash([4, 4]);
         ctx.beginPath();
@@ -912,90 +1218,23 @@
         ctx.stroke();
 
         ctx.setLineDash([]);
-        ctx.strokeStyle = "#c084fc";
-        ctx.strokeRect(ox + top.x * tile + 7, oy + top.y * tile + 7, tile - 14, tile - 14);
-        ctx.fillStyle = "#f3e8ff";
-        ctx.font = `bold ${Math.max(9, Math.floor(tile * 0.22))}px monospace`;
+        ctx.strokeRect(ox + top.x * tileW + 7, oy + top.y * tileH + 7, tileW - 14, tileH - 14);
+        ctx.fillStyle = "#e0e7ff";
+        ctx.font = `bold ${Math.max(9, Math.floor(tileW * 0.21))}px monospace`;
         ctx.textAlign = "center";
-        ctx.fillText(`${Math.round(top.prob * 100)}%`, tx, oy + top.y * tile + 14);
+        ctx.fillText(`${Math.round(top.prob * 100)}%`, tx, oy + top.y * tileH + 14);
         ctx.restore();
       }
     }
 
     if (state.oracleHint) {
-      const hx = ox + state.oracleHint.x * tile;
-      const hy = oy + state.oracleHint.y * tile;
+      const hx = ox + state.oracleHint.x * tileW;
+      const hy = oy + state.oracleHint.y * tileH;
       ctx.save();
       ctx.strokeStyle = "#34d399";
       ctx.lineWidth = 2.6;
-      ctx.strokeRect(hx + 3, hy + 3, tile - 6, tile - 6);
+      ctx.strokeRect(hx + 3, hy + 3, tileW - 6, tileH - 6);
       ctx.restore();
-    }
-
-    for (const s of state.sentinels) {
-      const sx = ox + (s.rx + 0.5) * tile;
-      const sy = oy + (s.ry + 0.5) * tile;
-
-      if (s.stun === 0) {
-        const angle = Math.atan2(s.facing.dy, s.facing.dx);
-        const coneGrad = ctx.createRadialGradient(sx, sy, 4, sx, sy, tile * 2.2);
-        coneGrad.addColorStop(0, "rgba(244, 63, 94, 0.32)");
-        coneGrad.addColorStop(1, "rgba(244, 63, 94, 0)");
-        ctx.fillStyle = coneGrad;
-        ctx.beginPath();
-        ctx.moveTo(sx, sy);
-        ctx.arc(sx, sy, tile * 2.2, angle - 0.5, angle + 0.5);
-        ctx.closePath();
-        ctx.fill();
-      }
-
-      ctx.save();
-      ctx.translate(sx, sy);
-      ctx.rotate(t * (s.stun > 0 ? 0.5 : 2.3));
-      const r = tile * 0.29;
-      ctx.fillStyle = s.stun > 0 ? "#38bdf8" : "#f43f5e";
-      ctx.beginPath();
-      ctx.moveTo(0, -r);
-      ctx.lineTo(r * 0.9, r * 0.8);
-      ctx.lineTo(0, r * 0.4);
-      ctx.lineTo(-r * 0.9, r * 0.8);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = s.stun > 0 ? "#bae6fd" : "#fecdd3";
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
-      ctx.restore();
-
-      ctx.fillStyle = s.stun > 0 ? "#7dd3fc" : "#fda4af";
-      ctx.font = `bold ${Math.max(9, Math.floor(tile * 0.21))}px monospace`;
-      ctx.textAlign = "center";
-      ctx.fillText(
-        s.stun > 0 ? `STUN ${s.stun}` : s.role === "interceptor" ? "BETA" : s.role === "patroller" ? "GAMMA" : "ALPHA",
-        sx,
-        sy + tile * 0.42
-      );
-    }
-
-    {
-      const px = ox + (state.player.rx + 0.5) * tile;
-      const py = oy + (state.player.ry + 0.5) * tile;
-      const aura = ctx.createRadialGradient(px, py, 2, px, py, tile * 0.52);
-      aura.addColorStop(0, "rgba(56, 189, 248, 0.52)");
-      aura.addColorStop(1, "rgba(56, 189, 248, 0)");
-      ctx.fillStyle = aura;
-      ctx.beginPath();
-      ctx.arc(px, py, tile * 0.52, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.globalAlpha = state.cloakTurns > 0 ? 0.55 + 0.35 * Math.sin(t * 16) : 1;
-      ctx.fillStyle = "#38bdf8";
-      ctx.beginPath();
-      ctx.arc(px, py, tile * 0.27, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = "#f0f9ff";
-      ctx.lineWidth = 2.4;
-      ctx.stroke();
-      ctx.globalAlpha = 1;
     }
 
     for (let i = state.particles.length - 1; i >= 0; i--) {
@@ -1010,7 +1249,7 @@
       ctx.globalAlpha = p.life;
       ctx.fillStyle = p.color;
       ctx.beginPath();
-      ctx.arc(ox + p.x * tile, oy + p.y * tile, p.size, 0, Math.PI * 2);
+      ctx.arc(ox + p.x * tileW, oy + p.y * tileH, p.size, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.globalAlpha = 1;
@@ -1025,9 +1264,9 @@
       }
       ctx.globalAlpha = ft.life;
       ctx.fillStyle = ft.color;
-      ctx.font = `bold ${Math.max(11, Math.floor(tile * 0.24))}px monospace`;
+      ctx.font = `bold ${Math.max(11, Math.floor(tileW * 0.23))}px monospace`;
       ctx.textAlign = "center";
-      ctx.fillText(ft.text, ox + ft.x * tile, oy + ft.y * tile);
+      ctx.fillText(ft.text, ox + ft.x * tileW, oy + ft.y * tileH);
     }
     ctx.globalAlpha = 1;
 
@@ -1055,15 +1294,17 @@
     else if (k === "1" || k === "q") { e.preventDefault(); triggerEmp(); }
     else if (k === "2" || k === "e") { e.preventDefault(); triggerDecoy(); }
     else if (k === "3" || k === "f") { e.preventDefault(); triggerOracle(); }
+    else if (k === "4" || k === "shift") { e.preventDefault(); triggerPhaseDash(); }
     else if (k === "x") { e.preventDefault(); toggleAiSight(); }
+    else if (k === "v") { e.preventDefault(); toggleView3d(); }
   });
 
   canvas.addEventListener("click", (e) => {
     if (state.status !== "playing") return;
-    const { tile, ox, oy } = getLayout();
+    const { tileW, tileH, ox, oy } = getLayout();
     const rect = canvas.getBoundingClientRect();
-    const gx = Math.floor((e.clientX - rect.left - ox) / tile);
-    const gy = Math.floor((e.clientY - rect.top - oy) / tile);
+    const gx = Math.floor((e.clientX - rect.left - ox) / tileW);
+    const gy = Math.floor((e.clientY - rect.top - oy) / tileH);
     const dx = gx - state.player.x;
     const dy = gy - state.player.y;
 
@@ -1087,7 +1328,10 @@
   $("btnEmp").onclick = triggerEmp;
   $("btnDecoy").onclick = triggerDecoy;
   $("btnOracle").onclick = triggerOracle;
+  $("btnDash").onclick = triggerPhaseDash;
   $("aiSightBtn").onclick = toggleAiSight;
+  $("view3dBtn").onclick = toggleView3d;
+  $("themeBtn").onclick = cycleTheme;
 
   $("soundBtn").onclick = () => {
     Audio.enabled = !Audio.enabled;
