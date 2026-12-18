@@ -290,7 +290,7 @@
         ) {
           target = { x: state.echo.x, y: state.echo.y };
           mode = "echo-lured";
-        } else if (hasLineOfSight(state.grid, state.gateOpen, s, state.player, 4)) {
+        } else if (state.cloakTurns === 0 && hasLineOfSight(state.grid, state.gateOpen, s, state.player, 4)) {
           target = { x: state.player.x, y: state.player.y };
           mode = "visual-lock";
         } else if (s.role === "interceptor") {
